@@ -77,3 +77,13 @@ NuGet package without passing the persistence tests.
   the default is the original slate blue, and Brain Pending binds it to the theme's selection color.
 - The link dialog opens with the URL box focused and its text selected, ready for a paste.
 - `CodeBarBrush` colors the code block scroll bars and resize grip (default a translucent gray).
+- HTML paste: when every top-level block shares one inlined `background-color` (a browser copy
+  carries the page's computed colors), that background, the shared text color and near-grey
+  cell shading are dropped. Paste only; loading HTML is unchanged. `font-size` in em/rem/% keeps
+  the inherited size instead of being read as px.
+- HTML paste: a table without `<col>` widths is sized like a browser's auto layout (columns
+  grow to their text, wrap down to their longest word, capped at the editor width) instead
+  of flat 100px columns.
+- HTML paste: CSS block margins (px, pt, em, rem, %) become the editor's own spacing marker,
+  collapsed between neighbours as in CSS and scaled from a 16px browser body to the 10pt editor
+  body. Paste only; loading HTML still ignores foreign margins.

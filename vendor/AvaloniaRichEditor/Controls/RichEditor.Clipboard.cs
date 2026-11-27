@@ -83,7 +83,8 @@ public partial class RichEditor
             // fallback below instead of letting the exception escape this fire-and-forget task.
             try
             {
-                string fragment = ExtractHtmlFragment(html!);
+                string fragment = Formatters.HtmlDocumentFormatter.ApplyCopiedMargins(
+                    Formatters.HtmlDocumentFormatter.StripCopiedPageColors(ExtractHtmlFragment(html!)));
                 // Async: remote images download off the UI thread so a slow network can't freeze
                 // the paste (model build stays on the UI thread inside ParseHtmlAsync).
                 var parsed = await Formatters.HtmlDocumentFormatter.ParseHtmlAsync(fragment, AllowLocalFileImages, AllowRemoteImagesOnPaste);
@@ -92,6 +93,7 @@ public partial class RichEditor
                 {
                     PushUndo();
                     ClearPastedLinkFormatting(parsed.Blocks);
+                    FitPastedTables(parsed);
                     InsertParsedDocument(parsed);
                     ResetCaretBlink(); // caret sits at the end of the pasted content — scroll it into view
                     return;
@@ -153,6 +155,70 @@ public partial class RichEditor
         PushUndo();
         InsertText(text);
         ResetCaretBlink();
+    }
+
+    // A pasted HTML table with no column widths would get flat 100px columns. Size them like a
+    // browser's auto layout: each column grows to its unwrapped text, can wrap down to its longest
+    // word, and the table stops at the editor width.
+    private void FitPastedTables(FlowDocument parsed)
+    {
+        const double pad = 10, floor = 40; // cell padding as in layout; floor as in InsertTable
+        double avail = Bounds.Width > 60 ? ContentLayoutWidth - 20 : 600;
+        foreach (var tb in parsed.Blocks.OfType<TableBlock>().Where(t => t.AutoWidth))
+        {
+            int n = tb.ColumnWidths.Count;
+            var min = new double[n];
+            var max = new double[n];
+            for (int r = 0; r < tb.Cells.Count; r++)
+                for (int c = 0; c < n && c < tb.Cells[r].Count; c++)
+                {
+                    if (tb.SpanOf(r, c) != (1, 1)) continue; // merged cells don't size a column
+                    var (lo, hi) = MeasureCellText(tb.Cells[r][c]);
+                    min[c] = Math.Max(min[c], lo);
+                    max[c] = Math.Max(max[c], hi);
+                }
+            double sumMin = 0, sumMax = 0;
+            for (int c = 0; c < n; c++)
+            {
+                min[c] = Math.Max(floor, min[c] + pad);
+                max[c] = Math.Max(min[c], max[c] + pad);
+                sumMin += min[c];
+                sumMax += max[c];
+            }
+            // Fits unwrapped: use it. Can't fit even wrapped: longest words win. Otherwise share
+            // the room between min and max in proportion to how much each column wants.
+            double t = sumMax <= avail ? 1 : sumMin >= avail ? 0 : (avail - sumMin) / (sumMax - sumMin);
+            for (int c = 0; c < n; c++) tb.ColumnWidths[c] = min[c] + (max[c] - min[c]) * t;
+        }
+    }
+
+    // Widest word and widest unwrapped line in a cell's paragraphs, in px.
+    private (double min, double max) MeasureCellText(TableCell cell)
+    {
+        double min = 0, max = 0;
+        foreach (var p in cell.Blocks.OfType<Paragraph>())
+        {
+            double line = 0;
+            foreach (var run in p.Inlines.OfType<Run>())
+            {
+                if (string.IsNullOrEmpty(run.Text)) continue;
+                var face = new Typeface(string.IsNullOrEmpty(run.FontFamily) ? DefaultFontFamily : new FontFamily(run.FontFamily),
+                    run.FontStyle, run.FontWeight);
+                double px = PtToPx(run.FontSize > 0 ? run.FontSize : DefaultFontSize);
+                double Width(string s) => new FormattedText(s, System.Globalization.CultureInfo.CurrentCulture,
+                    FlowDirection.LeftToRight, face, px, Brushes.Black).WidthIncludingTrailingWhitespace;
+                var lines = run.Text.Split('\n');
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    if (i > 0) { max = Math.Max(max, line); line = 0; }
+                    line += Width(lines[i]);
+                    foreach (var word in lines[i].Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                        min = Math.Max(min, Width(word));
+                }
+            }
+            max = Math.Max(max, line);
+        }
+        return (min, max);
     }
 
     private static void ClearPastedLinkFormatting(IEnumerable<Block> blocks)

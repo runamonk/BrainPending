@@ -87,3 +87,7 @@ NuGet package without passing the persistence tests.
 - HTML paste: CSS block margins (px, pt, em, rem, %) become the editor's own spacing marker,
   collapsed between neighbours as in CSS and scaled from a 16px browser body to the 10pt editor
   body. Paste only; loading HTML still ignores foreign margins.
+- Markdown paste (`AllowMarkdownPaste`, default on): a plain-text-only clipboard that is clearly
+  Markdown (a code fence pair, a pipe table, or two kinds of heading/list/bold/link/code/quote over
+  2+ lines) converts through Markdig (raw HTML disabled) and the HTML paste path. Adds the Markdig
+  package (BSD 2-Clause). HTML `<th>` cells are bold unless their style says otherwise.

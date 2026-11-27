@@ -574,6 +574,10 @@ namespace AvaloniaRichEditor.Formatters
                     // block types as a top-level walk; a plain inline cell yields a single paragraph.
                     var cellFlow = new FlowDocument();
                     WalkBlocks(td, cellFlow);
+                    // A header cell is bold, as in a browser, unless its style says otherwise.
+                    if (td.Name == "th" && StyleDeclaration(td, "font-weight") is not ("normal" or "lighter" or "100" or "200" or "300" or "400" or "500"))
+                        foreach (var run in cellFlow.Blocks.OfType<Paragraph>().SelectMany(p => p.Inlines.OfType<Run>()))
+                            run.FontWeight = FontWeight.Bold;
                     cell.Blocks.Clear();
                     foreach (var b in cellFlow.Blocks) cell.Blocks.Add(b);
                     if (cell.Blocks.Count == 0) cell.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "" } } });

@@ -122,6 +122,26 @@ public partial class RichEditor
             return;
         }
 
+        // 5. Plain text that is clearly Markdown pastes as formatting.
+        if (AllowRichPaste && AllowMarkdownPaste && !string.IsNullOrEmpty(text) && Formatters.MarkdownFormatter.LooksLikeMarkdown(text))
+        {
+            try
+            {
+                string md = Formatters.HtmlDocumentFormatter.ApplyCopiedMargins(Formatters.MarkdownFormatter.ToHtml(text!));
+                var parsed = await Formatters.HtmlDocumentFormatter.ParseHtmlAsync(md, AllowLocalFileImages, AllowRemoteImagesOnPaste);
+                if (!ReferenceEquals(Document, document) || IsReadOnly) return;
+                if (parsed.Blocks.Count > 0)
+                {
+                    PushUndo();
+                    FitPastedTables(parsed);
+                    InsertParsedDocument(parsed);
+                    ResetCaretBlink();
+                    return;
+                }
+            }
+            catch (Exception ex) { RichEditorDiagnostics.Report(ex); }
+        }
+
         if (AllowTables && !string.IsNullOrEmpty(text) && LooksTabular(text))
         {
             PushUndo();

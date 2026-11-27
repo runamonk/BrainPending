@@ -36,6 +36,18 @@ public partial class RichEditor
         set => SetValue(AllowRichPasteProperty, value);
     }
 
+    /// <inheritdoc cref="AllowMarkdownPaste"/>
+    public static readonly StyledProperty<bool> AllowMarkdownPasteProperty =
+        AvaloniaProperty.Register<RichEditor, bool>(nameof(AllowMarkdownPaste), true);
+
+    /// <summary>When true, plain text that is clearly Markdown pastes as formatting. Needs
+    /// <see cref="AllowRichPaste"/>. Ctrl+Shift+V still pastes the raw text. Default true.</summary>
+    public bool AllowMarkdownPaste
+    {
+        get => GetValue(AllowMarkdownPasteProperty);
+        set => SetValue(AllowMarkdownPasteProperty, value);
+    }
+
     /// <inheritdoc cref="AllowFindReplace"/>
     public static readonly StyledProperty<bool> AllowFindReplaceProperty =
         AvaloniaProperty.Register<RichEditor, bool>(nameof(AllowFindReplace), true);

@@ -29,6 +29,16 @@ Used by `HtmlDocumentFormatter` to parse externally pasted HTML.
 
 ---
 
+## Markdig
+
+- **Project:** https://github.com/xoofx/markdig
+- **License:** BSD 2-Clause, reproduced in [MARKDIG-LICENSE.txt](MARKDIG-LICENSE.txt)
+- **Copyright (c) 2016-2026, Alexandre Mutel**
+
+Used by `MarkdownFormatter` to convert pasted Markdown text. (Brain Pending addition.)
+
+---
+
 ## MIT License
 
 ```

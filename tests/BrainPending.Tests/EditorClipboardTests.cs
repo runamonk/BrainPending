@@ -87,6 +87,112 @@ public sealed class EditorClipboardTests
         finally { window.Close(); }
     }
 
+    // Trimmed from a real Chrome copy of markdowntorichtext.com: every top-level block carries the
+    // page's computed colors, the heading size is in em, and the header cell has a grey tint.
+    [AvaloniaFact]
+    public async Task BrowserPasteDropsPageColorsAndKeepsHeadingSize()
+    {
+        const string page = "color: rgb(10, 10, 10); font-size: medium; background-color: rgb(255, 255, 255);";
+        string fragment =
+            $"<p style=\"border: 0px solid rgb(229, 229, 229); {page}\">Intro <span style=\"background-color: rgb(255, 255, 0)\">marked</span></p>" +
+            $"<h2 style=\"font-size: 1.5em; font-weight: bold; {page}\">Heading</h2>" +
+            $"<table style=\"border-collapse: collapse; {page}\"><tr><th style=\"background-color: rgb(249, 249, 249)\">Talent</th>" +
+            "<th style=\"background-color: rgb(255, 200, 0)\">Points</th></tr><tr><td>A</td><td>5/5</td></tr></table>";
+        var editor = new RichEditor();
+        editor.LoadHtml("<p></p>");
+        var window = new Window { Content = editor, Width = 600, Height = 400 };
+        window.Show();
+        try
+        {
+            var item = new DataTransferItem();
+            item.Set(DataFormat.CreateBytesPlatformFormat("HTML Format"),
+                Encoding.UTF8.GetBytes("Version:0.9\r\n<html><body><!--StartFragment-->" + fragment + "<!--EndFragment--></body></html>"));
+            var data = new DataTransfer();
+            data.Add(item);
+            await window.Clipboard!.SetDataAsync(data);
+            await editor.PasteFromClipboardAsync();
+
+            var paragraphs = editor.Document!.Blocks.OfType<Paragraph>().ToArray();
+            var intro = paragraphs.First(p => p.Inlines.OfType<Run>().Any(r => r.Text?.Contains("Intro") == true));
+            Assert.Null(intro.Background);
+            Assert.All(intro.Inlines.OfType<Run>().Where(r => r.Text?.Contains("Intro") == true), r =>
+            {
+                Assert.Null(r.Foreground);
+                Assert.Null(r.Background);
+            });
+            Assert.NotNull(intro.Inlines.OfType<Run>().Single(r => r.Text == "marked").Background); // real highlight stays
+            var heading = paragraphs.First(p => p.HeadingLevel == 2);
+            Assert.Null(heading.Background);
+            Assert.All(heading.Inlines.OfType<Run>(), r => Assert.True(r.FontSize >= 12, $"heading size {r.FontSize}"));
+            var table = editor.Document.Blocks.OfType<TableBlock>().Single();
+            Assert.Null(table.Cells[0][0].Background);    // grey tint dropped
+            Assert.NotNull(table.Cells[0][1].Background); // real color kept
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task BrowserPasteKeepsBlockSpacing()
+    {
+        // The site's own styles: h2 0.83em at 1.5em size, list 1em, items 0.5em, paragraphs 0.
+        string fragment =
+            "<p style=\"margin: 0px\">Intro</p>" +
+            "<h2 style=\"font-size: 1.5em; margin: 0.83em 0px\">Heading</h2>" +
+            "<ul style=\"margin: 1em 0px\"><li style=\"margin: 0.5em 0px\">One</li><li style=\"margin: 0.5em 0px\">Two</li></ul>" +
+            "<p style=\"margin: 0px\">After</p>";
+        var editor = new RichEditor();
+        editor.LoadHtml("<p></p>");
+        var window = new Window { Content = editor, Width = 600, Height = 400 };
+        window.Show();
+        try
+        {
+            var item = new DataTransferItem();
+            item.Set(DataFormat.CreateBytesPlatformFormat("HTML Format"),
+                Encoding.UTF8.GetBytes("Version:0.9\r\n<html><body><!--StartFragment-->" + fragment + "<!--EndFragment--></body></html>"));
+            var data = new DataTransfer();
+            data.Add(item);
+            await window.Clipboard!.SetDataAsync(data);
+            await editor.PasteFromClipboardAsync();
+
+            var p = editor.Document!.Blocks.OfType<Paragraph>()
+                .Where(b => b.Inlines.OfType<Run>().Any(r => !string.IsNullOrWhiteSpace(r.Text)))
+                .ToDictionary(b => string.Concat(b.Inlines.OfType<Run>().Select(r => r.Text)).Trim());
+            Assert.InRange(p["Heading"].MarginTop, 16, 17.5); // 0.83 × 24px, scaled to a 10pt body
+            Assert.InRange(p["One"].MarginTop, 16, 17.5);     // heading's bottom wins over the list's 1em
+            Assert.InRange(p["Two"].MarginTop, 6, 7.5);       // 0.5em between items, collapsed
+            Assert.InRange(p["After"].MarginTop, 13, 14);     // list's 1em bottom
+            Assert.All(p.Values, b => Assert.Equal(0, b.MarginBottom));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task PastedTableWithoutWidthsSizesColumnsToContent()
+    {
+        string why = string.Join(" ", Enumerable.Repeat("Drain Life drains and heals more.", 12));
+        string fragment = $"<table><tr><th>Points</th><th>Why</th></tr><tr><td>5/5</td><td>{why}</td></tr></table>";
+        var editor = new RichEditor();
+        editor.LoadHtml("<p></p>");
+        var window = new Window { Content = editor, Width = 600, Height = 400 };
+        window.Show();
+        try
+        {
+            var item = new DataTransferItem();
+            item.Set(DataFormat.CreateBytesPlatformFormat("HTML Format"),
+                Encoding.UTF8.GetBytes("Version:0.9\r\n<html><body><!--StartFragment-->" + fragment + "<!--EndFragment--></body></html>"));
+            var data = new DataTransfer();
+            data.Add(item);
+            await window.Clipboard!.SetDataAsync(data);
+            await editor.PasteFromClipboardAsync();
+
+            var widths = editor.Document!.Blocks.OfType<TableBlock>().Single().ColumnWidths;
+            Assert.True(widths[1] > widths[0] * 3, $"widths {widths[0]}, {widths[1]}");
+            Assert.True(widths[0] >= 40);
+            Assert.InRange(widths.Sum(), 560, 581); // fills the 600px editor, minus the 20px margin
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]

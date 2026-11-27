@@ -9,6 +9,9 @@ public class TableBlock : Block
     public int Columns { get; set; } = 2;
     /// <summary>Pixel widths of each column (parallel to column index).</summary>
     public List<double> ColumnWidths { get; set; } = new();
+
+    // Set by the HTML parser when the source gave no column widths, so a paste can size them.
+    internal bool AutoWidth { get; set; }
     /// <summary>User-specified minimum row heights in pixels. 0 = auto (content-driven).</summary>
     public List<double> RowHeights { get; set; } = new();
     /// <summary>Dense grid indexed by row and column; each cell holds its own block list.</summary>

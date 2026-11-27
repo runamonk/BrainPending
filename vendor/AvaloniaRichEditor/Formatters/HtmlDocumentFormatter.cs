@@ -453,9 +453,8 @@ namespace AvaloniaRichEditor.Formatters
         }
 
         // Paragraph spacing, read ONLY from this library's own marker (see EmitParagraphElement). Foreign
-        // margin-top/bottom is deliberately ignored: reading it would give every web paste that page's
-        // vertical rhythm.
-        private static void ApplyMarginMarker(HtmlNode node, Paragraph p)
+        // margin-top/bottom is ignored here; a paste converts it to this marker first (ApplyCopiedMargins).
+        private static void ApplyMarginMarker(HtmlNode node, Block p)
         {
             var v = node.GetAttributeValue("data-are-m", "");
             if (string.IsNullOrEmpty(v)) return;
@@ -464,7 +463,7 @@ namespace AvaloniaRichEditor.Formatters
             var inv = System.Globalization.CultureInfo.InvariantCulture;
             if (double.TryParse(parts[0], System.Globalization.NumberStyles.Float, inv, out double t)) p.MarginTop = t;
             if (double.TryParse(parts[1], System.Globalization.NumberStyles.Float, inv, out double b)) p.MarginBottom = b;
-            if (double.TryParse(parts[2], System.Globalization.NumberStyles.Float, inv, out double r)) p.MarginRight = r;
+            if (p is Paragraph para && double.TryParse(parts[2], System.Globalization.NumberStyles.Float, inv, out double r)) para.MarginRight = r;
         }
 
         // The text of a <pre>, with <br> as a line break.
@@ -553,6 +552,8 @@ namespace AvaloniaRichEditor.Formatters
             var colNodes = node.Descendants("col")
                 .Where(co => co.Ancestors("table").FirstOrDefault() == node)
                 .ToList();
+            tb.AutoWidth = colNodes.Count == 0;
+            ApplyMarginMarker(node, tb);
             if (colNodes.Count > 0)
             {
                 tb.ColumnWidths.Clear();
@@ -790,7 +791,8 @@ namespace AvaloniaRichEditor.Formatters
 
             // Accept px and pt (external editors/HWP paste often uses pt). The model stores pt, so pt
             // passes through and px (or a bare number) converts px -> pt (×72/96 = ×0.75).
-            var fm = System.Text.RegularExpressions.Regex.Match(s, "font-size\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(px|pt)?");
+            // Other units (em, rem, %) are skipped and the inherited size stays; "1.5em" used to read as 1.5px.
+            var fm = System.Text.RegularExpressions.Regex.Match(s, "font-size\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(px|pt)?(?![\\w%.])");
             if (fm.Success && double.TryParse(fm.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, out double val) && val > 0)
                 size = fm.Groups[2].Value == "pt" ? val : val * 72.0 / 96.0;
         }
@@ -803,6 +805,145 @@ namespace AvaloniaRichEditor.Formatters
             if (m.Success && double.TryParse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0)
                 return m.Groups[2].Value == "pt" ? v * 96.0 / 72.0 : v;
             return 0;
+        }
+
+        // A browser copy (Chrome's execCommand/selection copy) inlines the page's computed text and
+        // background color on every top-level block. That is the page theme, not formatting, and in
+        // a different editor theme it shows up as black or white bands. When every top-level element
+        // has the same background, strip it and the shared text color, plus near-grey cell shading
+        // (a site's header tint that fights the theme). Paste only: saved documents never go through here.
+        internal static string StripCopiedPageColors(string html)
+        {
+            var doc = new HtmlDocument();
+            doc.LoadHtml(html);
+            var top = doc.DocumentNode.ChildNodes.Where(n => n.NodeType == HtmlNodeType.Element).ToList();
+            if (top.Count == 0) return html;
+            var backgrounds = top.Select(n => StyleDeclaration(n, "background-color")).Distinct().ToList();
+            if (backgrounds.Count != 1 || backgrounds[0] == null) return html;
+            var colors = top.Select(n => StyleDeclaration(n, "color")).Where(c => c != null).Distinct().Count();
+            foreach (var n in top)
+            {
+                RemoveStyleDeclaration(n, "background-color");
+                if (colors == 1) RemoveStyleDeclaration(n, "color");
+            }
+            foreach (var cell in doc.DocumentNode.Descendants().Where(d => d.Name is "td" or "th"))
+                if (StyleDeclaration(cell, "background-color") is { } bg
+                    && ParseCssColor(bg) is ISolidColorBrush { Color: var c }
+                    && Math.Max(c.R, Math.Max(c.G, c.B)) - Math.Min(c.R, Math.Min(c.G, c.B)) <= 8)
+                    RemoveStyleDeclaration(cell, "background-color");
+            return doc.DocumentNode.OuterHtml;
+        }
+
+        // Turns the CSS margins of pasted HTML into this library's own spacing marker (data-are-m), so
+        // a web paste keeps its vertical rhythm. Margins collapse between neighbours as in CSS, a
+        // list's or wrapper's margins go to its first/last child, and sizes are scaled from the
+        // browser's 16px body to the editor's 10pt one. Skipped when the HTML already has our markers.
+        internal static string ApplyCopiedMargins(string html)
+        {
+            if (html.Contains("data-are-m", StringComparison.Ordinal)) return html;
+            var doc = new HtmlDocument();
+            doc.LoadHtml(html);
+            var leaves = new List<(HtmlNode node, double top, double bottom)>();
+            CollectMarginLeaves(doc.DocumentNode, 16, leaves);
+            if (!leaves.Any(l => l.top > 0 || l.bottom > 0)) return html;
+            const double scale = 10 * 4.0 / 3.0 / 16; // 10pt body in px over a browser's 16px
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            for (int i = 0; i < leaves.Count; i++)
+            {
+                // The gap above each block; the first block's top and the last one's bottom are dropped.
+                double gap = i == 0 ? 0 : Math.Max(leaves[i - 1].bottom, leaves[i].top) * scale;
+                leaves[i].node.SetAttributeValue("data-are-m", string.Create(inv, $"{Math.Round(gap, 1)},0,0"));
+            }
+            return doc.DocumentNode.OuterHtml;
+        }
+
+        private static void CollectMarginLeaves(HtmlNode parent, double parentPx, List<(HtmlNode, double, double)> leaves)
+        {
+            foreach (var child in parent.ChildNodes.Where(n => n.NodeType == HtmlNodeType.Element))
+            {
+                string name = child.Name.ToLowerInvariant();
+                double px = CssFontPx(StyleDeclaration(child, "font-size"), parentPx);
+                var (top, bottom) = CssMargins(child, px);
+                bool list = name is "ul" or "ol";
+                if (name == "table" || (!list && BlockLeaf.Contains(name) && !HasBlockChild(child)))
+                {
+                    leaves.Add((child, top, bottom));
+                    continue;
+                }
+                if (!list && !HasBlockChild(child)) continue; // inline content: no block spacing
+                int start = leaves.Count;
+                if (list)
+                {
+                    foreach (var li in child.ChildNodes.Where(n => n.Name.Equals("li", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        double liPx = CssFontPx(StyleDeclaration(li, "font-size"), px);
+                        var (t, b) = CssMargins(li, liPx);
+                        leaves.Add((li, t, b));
+                    }
+                }
+                else CollectMarginLeaves(child, px, leaves);
+                if (leaves.Count == start) continue;
+                var first = leaves[start];
+                leaves[start] = (first.Item1, Math.Max(first.Item2, top), first.Item3);
+                var last = leaves[^1];
+                leaves[^1] = (last.Item1, last.Item2, Math.Max(last.Item3, bottom));
+            }
+        }
+
+        // A CSS font-size in px, given the parent's.
+        private static double CssFontPx(string? v, double parentPx)
+        {
+            if (v == "medium") return 16;
+            return CssLengthPx(v, parentPx) is > 0 and var px ? px : parentPx;
+        }
+
+        // A CSS length in px: px, pt, em/% (of fontPx) and rem (of 16px). Anything else is 0.
+        private static double CssLengthPx(string? v, double fontPx)
+        {
+            if (string.IsNullOrEmpty(v)) return 0;
+            var m = System.Text.RegularExpressions.Regex.Match(v.Trim(), @"^([0-9]*\.?[0-9]+)(px|pt|em|rem|%)?$");
+            if (!m.Success || !double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out double n)) return 0;
+            return m.Groups[2].Value switch
+            {
+                "pt" => n * 4 / 3,
+                "em" => n * fontPx,
+                "rem" => n * 16,
+                "%" => n / 100 * fontPx,
+                _ => n
+            };
+        }
+
+        // Top and bottom margin in px from the margin shorthand and its longhands.
+        private static (double top, double bottom) CssMargins(HtmlNode node, double fontPx)
+        {
+            double top = 0, bottom = 0;
+            if (StyleDeclaration(node, "margin") is { } all)
+            {
+                var parts = all.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                top = CssLengthPx(parts[0], fontPx);
+                bottom = CssLengthPx(parts.Length >= 3 ? parts[2] : parts[0], fontPx);
+            }
+            if (StyleDeclaration(node, "margin-top") is { } t) top = CssLengthPx(t, fontPx);
+            if (StyleDeclaration(node, "margin-bottom") is { } b) bottom = CssLengthPx(b, fontPx);
+            return (top, bottom);
+        }
+
+        private const string DeclarationPrefix = @"(?<![\w-])"; // so "color" skips "border-color"
+
+        private static string? StyleDeclaration(HtmlNode node, string prop)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(node.GetAttributeValue("style", ""),
+                DeclarationPrefix + prop + @"\s*:\s*([^;]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            return m.Success ? m.Groups[1].Value.Trim().ToLowerInvariant() : null;
+        }
+
+        private static void RemoveStyleDeclaration(HtmlNode node, string prop)
+        {
+            var style = node.GetAttributeValue("style", "");
+            if (style.Length == 0) return;
+            node.SetAttributeValue("style", System.Text.RegularExpressions.Regex.Replace(style,
+                DeclarationPrefix + prop + @"\s*:[^;]*;?", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
         }
 
         private static IBrush? ReadBackground(HtmlNode node)

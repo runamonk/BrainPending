@@ -71,7 +71,8 @@ internal sealed record SearchSettings(bool WholeBrain = false, bool MatchCase = 
 // CodeMaxLines is how many lines a code block shows before it scrolls; 0 shows them all.
 internal sealed record EditorSettings(string FontFamily = "Segoe UI", double FontSize = 12, string? Color = null,
     bool EditAttachmentsInPlace = false, bool OpenAttachmentsOnClick = false, bool WordWrap = true,
-    string[]? ToolbarItems = null, string[]? MenuItems = null, bool CodeWrap = false, bool CodeLineNumbers = true, string? CodeFontFamily = null, int CodeMaxLines = 0);
+    string[]? ToolbarItems = null, string[]? MenuItems = null, bool CodeWrap = false, bool CodeLineNumbers = true, string? CodeFontFamily = null, int CodeMaxLines = 0,
+    bool ConvertMarkdownPaste = true);
 
 // There is no default folder: nothing is copied anywhere until the user picks one.
 internal sealed record BackupSettings(string Folder, int KeepDays = 30);

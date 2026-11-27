@@ -64,6 +64,7 @@ public partial class SettingsDialog : Window
         ColorButton.Flyout = ColorPicker();
         EditAttachmentsInPlace.IsChecked = editor.EditAttachmentsInPlace;
         OpenAttachmentsOnClick.IsChecked = editor.OpenAttachmentsOnClick;
+        ConvertMarkdownPaste.IsChecked = editor.ConvertMarkdownPaste;
         CodeWrap.IsChecked = editor.CodeWrap;
         CodeLineNumbers.IsChecked = editor.CodeLineNumbers;
         CodeMaxLines.Value = editor.CodeMaxLines;
@@ -218,7 +219,7 @@ public partial class SettingsDialog : Window
         Close(new Result(
             new EditorSettings(FontFamilies.SelectedItem as string ?? new EditorSettings().FontFamily, (double)(FontSizeInput.Value ?? 12),
                 _color is { } c ? Hex(c) : null, EditAttachmentsInPlace.IsChecked == true,
-                OpenAttachmentsOnClick.IsChecked == true) { CodeWrap = CodeWrap.IsChecked == true, CodeLineNumbers = CodeLineNumbers.IsChecked == true, CodeFontFamily = SelectedCodeFont, CodeMaxLines = (int)(CodeMaxLines.Value ?? 0) },
+                OpenAttachmentsOnClick.IsChecked == true) { CodeWrap = CodeWrap.IsChecked == true, CodeLineNumbers = CodeLineNumbers.IsChecked == true, CodeFontFamily = SelectedCodeFont, CodeMaxLines = (int)(CodeMaxLines.Value ?? 0), ConvertMarkdownPaste = ConvertMarkdownPaste.IsChecked == true },
             _updates with { CheckOnStartup = CheckOnStartup.IsChecked == true, EveryDays = (int)(EveryDays.Value ?? 0) },
             backup, AllowMultipleCopies.IsChecked == true));
     }

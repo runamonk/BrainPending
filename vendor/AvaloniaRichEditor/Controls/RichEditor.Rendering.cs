@@ -508,6 +508,7 @@ public partial class RichEditor
                 }
 
                 if (chrome) DrawFindHighlights(context, paragraph, layout, px, ty);
+                if (chrome) DrawSpellingErrors(context, paragraph, layout, px, ty);
 
                 if (chrome && _caretPosition != null && _caretPosition.Paragraph == paragraph)
                 {
@@ -647,6 +648,7 @@ public partial class RichEditor
                 }
 
                 if (chrome) DrawFindHighlights(context, para, layout, px, blkY);
+                if (chrome) DrawSpellingErrors(context, para, layout, px, blkY);
 
                 if (chrome && _caretPosition != null && _caretPosition.Paragraph == para && (!cellSelected || blkPreedit))
                 {

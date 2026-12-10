@@ -66,6 +66,9 @@
           <CheckBox x:Name="ConvertMarkdownPaste" Content="Convert pasted Markdown" Margin="0,10,0,0" />
           <TextBlock Text="Plain text that is clearly Markdown pastes as headings, lists, tables and so on. Ctrl+Shift+V pastes the raw text."
                      TextWrapping="Wrap" Opacity="0.65" Margin="28,-8,0,0" />
+          <CheckBox x:Name="SpellCheck" Content="Check spelling as you type" />
+          <TextBlock Text="Uses the Windows spell checker and your Windows dictionary. Right-click a word to fix it."
+                     TextWrapping="Wrap" Opacity="0.65" Margin="28,-8,0,0" />
         </StackPanel>
       </TabItem>
 

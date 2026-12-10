@@ -7,6 +7,10 @@ namespace BrainPending;
 
 public partial class MainWindow
 {
+    // Made the first time spell checking is on; null if Windows has no checker for our language.
+    private WindowsSpelling? _spelling;
+    private bool _spellingTried;
+
     private void ApplyEditorSettings()
     {
         var editor = _settings.Editor ?? new();
@@ -17,6 +21,12 @@ public partial class MainWindow
         EditorView.Editor.CodeLineNumbers = editor.CodeLineNumbers;
         EditorView.Editor.CodeMaxLines = editor.CodeMaxLines;
         EditorView.Editor.AllowMarkdownPaste = editor.ConvertMarkdownPaste;
+        if (editor.SpellCheck && !_spellingTried)
+        {
+            _spellingTried = true;
+            _spelling = WindowsSpelling.Create();
+        }
+        EditorView.Editor.Spelling = editor.SpellCheck ? _spelling : null;
         EditorView.Editor.CodeFontFamily = editor.CodeFontFamily is { } code ? new FontFamily(code) : RichEditor.DefaultCodeFontFamily;
         EditorView.Toolbar.Items = editor.ToolbarItems;
         EditorView.Editor.TextMenuItems = editor.MenuItems;

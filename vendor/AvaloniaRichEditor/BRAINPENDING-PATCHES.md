@@ -91,3 +91,9 @@ NuGet package without passing the persistence tests.
   Markdown (a code fence pair, a pipe table, or two kinds of heading/list/bold/link/code/quote over
   2+ lines) converts through Markdig (raw HTML disabled) and the HTML paste path. Adds the Markdig
   package (BSD 2-Clause). HTML `<th>` cells are bold unless their style says otherwise.
+- Spell checking (`Spelling`, an `IRichEditorSpelling` the host supplies; null = off). Painted
+  paragraphs are checked and cached until their text changes. Misspellings get a wavy red line
+  on the text baseline (screen only). Code blocks and link text are skipped, and the word under
+  the caret isn't marked until the caret leaves it. Right-clicking a misspelled word puts up to
+  five suggestions, Add to Dictionary and Ignore at the top of the text menu. `SpellingErrors(p)`
+  and `ForgetSpelling()` are public.

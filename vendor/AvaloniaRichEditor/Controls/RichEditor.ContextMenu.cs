@@ -304,7 +304,10 @@ public partial class RichEditor
             if (link != null && !string.IsNullOrEmpty(link.NavigateUri))
                 BuildLinkMenu(items, hasSelection, link);
             else
+            {
+                if (!hasSelection && tp.Paragraph != null) AddSpellingItems(items, tp.Paragraph, tp.Offset);
                 BuildTextMenu(items, hasSelection, link, cellTable);
+            }
         }
     }
 

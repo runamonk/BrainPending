@@ -56,6 +56,10 @@ dotnet run --project src/BrainPending -- --brain ./Brain
   confirmation before opening, and downloaded files keep Windows' downloaded-file warning.
 - Insert/edit links from the toolbar; right-click an existing link to edit/remove
   it. Select text before inserting a link to use that text as the label.
+- Spelling is checked as you type with the Windows spell checker, in your Windows
+  language and dictionary. Right-click a word with a red underline for suggestions,
+  Add to Dictionary or Ignore. Code blocks and links aren't checked. Turn it off
+  under Settings > Editor.
 - Autosave after a short typing pause; save on note switch and close.
 - If a thought cannot be saved (for example, the drive holding the brain is disconnected), the
   latest edits are kept in `%LOCALAPPDATA%/BrainPending/recovery` and the app can still close.

@@ -27,17 +27,25 @@ public partial class RichEditor
     private IRichEditorSpelling? _spelling;
     // Last result per paragraph, kept while its text is unchanged. Only painted paragraphs are checked.
     private ConditionalWeakTable<Paragraph, SpellResult> _spellResults = new();
+    // Paragraphs waiting for a check. Checks run off the UI thread and never while painting:
+    // the Windows checker is a COM object that can pump messages, which wedges a frame in progress.
+    private readonly HashSet<Paragraph> _spellQueue = new();
+    private bool _spellRunning;
+    // Added or ignored this session; the engine can take a moment to stop flagging them.
+    private readonly HashSet<string> _spellAccepted = new(StringComparer.Ordinal);
 
     private static readonly IPen SpellingPen =
         new Avalonia.Media.Immutable.ImmutablePen(new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(229, 57, 53)), 1);
 
-    /// <summary>The spelling engine, or <see langword="null"/> for no spell checking.</summary>
+    /// <summary>The spelling engine, or <see langword="null"/> for no spell checking. It is called from
+    /// a background thread for checks, and from the UI thread for suggestions and dictionary changes.</summary>
     public IRichEditorSpelling? Spelling
     {
         get => _spelling;
         set
         {
             _spelling = value;
+            _spellAccepted.Clear();
             ForgetSpelling();
         }
     }
@@ -46,18 +54,20 @@ public partial class RichEditor
     public void ForgetSpelling()
     {
         _spellResults = new();
+        _spellQueue.Clear();
         InvalidateVisual();
     }
 
-    /// <summary>The paragraph's misspelled ranges. Code blocks and link text are never flagged.</summary>
+    /// <summary>The paragraph's known misspelled ranges. A new or edited paragraph is checked in the
+    /// background and has none until then. Code blocks and link text are never flagged.</summary>
     public IReadOnlyList<(int Start, int Length)> SpellingErrors(Paragraph p)
     {
         if (_spelling == null || p.IsCode) return [];
         string text = BuildPlain(p);
         if (!_spellResults.TryGetValue(p, out var result) || result.Text != text)
         {
-            result = new SpellResult(text, text.Length == 0 ? [] : _spelling.Check(text));
-            _spellResults.AddOrUpdate(p, result);
+            QueueSpellCheck(p);
+            return [];
         }
         if (result.Errors.Count == 0) return result.Errors;
 
@@ -70,11 +80,55 @@ public partial class RichEditor
             if (inline is Run { NavigateUri.Length: > 0 }) links.Add((at, at + len));
             at += len;
         }
-        if (links.Count == 0) return result.Errors;
         var kept = new List<(int Start, int Length)>();
         foreach (var e in result.Errors)
-            if (!links.Exists(l => e.Start < l.End && l.Start < e.Start + e.Length)) kept.Add(e);
+            if (!links.Exists(l => e.Start < l.End && l.Start < e.Start + e.Length)
+                && !_spellAccepted.Contains(text.Substring(e.Start, e.Length)))
+                kept.Add(e);
         return kept;
+    }
+
+    private void QueueSpellCheck(Paragraph p)
+    {
+        _spellQueue.Add(p);
+        if (_spellRunning) return;
+        _spellRunning = true;
+        // Posted, so a check requested while painting starts after the frame.
+        Avalonia.Threading.Dispatcher.UIThread.Post(RunSpellChecks, Avalonia.Threading.DispatcherPriority.Background);
+    }
+
+    private void RunSpellChecks()
+    {
+        var engine = _spelling;
+        var results = _spellResults;
+        var work = new List<(Paragraph Paragraph, string Text)>();
+        foreach (var p in _spellQueue) work.Add((p, BuildPlain(p)));
+        _spellQueue.Clear();
+        if (engine == null || work.Count == 0) { _spellRunning = false; return; }
+
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            var found = new List<(Paragraph, SpellResult)>();
+            foreach (var (p, text) in work)
+            {
+                IReadOnlyList<(int, int)> errors = [];
+                try { if (text.Length > 0) errors = engine.Check(text); } catch { }
+                found.Add((p, new SpellResult(text, errors)));
+            }
+            return found;
+        }).ContinueWith(t => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            _spellRunning = false;
+            // Dropped if the engine was swapped or everything was forgotten meanwhile.
+            if (ReferenceEquals(engine, _spelling) && ReferenceEquals(results, _spellResults) && t.IsCompletedSuccessfully)
+                foreach (var (p, r) in t.Result) _spellResults.AddOrUpdate(p, r);
+            InvalidateVisual();
+            if (_spellQueue.Count > 0)
+            {
+                _spellRunning = true;
+                RunSpellChecks();
+            }
+        }));
     }
 
     private (int Start, int Length)? MisspellingAt(Paragraph p, int offset)
@@ -142,9 +196,16 @@ public partial class RichEditor
             mi.FontWeight = FontWeight.SemiBold;
             items.Add(mi);
         }
-        items.Add(Mi(Loc("AddToDictionary"), () => { spelling.Add(word); ForgetSpelling(); }));
-        items.Add(Mi(Loc("IgnoreSpelling"), () => { spelling.Ignore(word); ForgetSpelling(); }));
+        items.Add(Mi(Loc("AddToDictionary"), () => AcceptSpelling(word, spelling.Add)));
+        items.Add(Mi(Loc("IgnoreSpelling"), () => AcceptSpelling(word, spelling.Ignore)));
         items.Add(new Separator());
+    }
+
+    private void AcceptSpelling(string word, Action<string> tellEngine)
+    {
+        tellEngine(word);
+        _spellAccepted.Add(word);
+        InvalidateVisual();
     }
 
     private void ReplaceMisspelling(Paragraph p, int start, int length, string replacement)

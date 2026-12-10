@@ -5,6 +5,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
 
@@ -13,15 +14,18 @@ namespace BrainPending.Tests;
 public sealed class SpellingTests
 {
     // Flags any word starting with "zz", so the tests don't depend on the machine's dictionary.
+    // Like Windows, adding a word doesn't change what Check says straight away.
     private sealed class FakeSpelling : IRichEditorSpelling
     {
         public int Checks;
         public readonly List<string> Added = [];
+        public readonly System.Collections.Concurrent.ConcurrentBag<int> CheckThreads = [];
 
         public IReadOnlyList<(int Start, int Length)> Check(string text)
         {
-            Checks++;
-            return [.. Regex.Matches(text, @"\bzz\w*").Where(m => !Added.Contains(m.Value)).Select(m => (m.Index, m.Length))];
+            Interlocked.Increment(ref Checks);
+            CheckThreads.Add(Environment.CurrentManagedThreadId);
+            return [.. Regex.Matches(text, @"\bzz\w*").Select(m => (m.Index, m.Length))];
         }
 
         public IReadOnlyList<string> Suggest(string word) => ["fixed"];
@@ -42,6 +46,26 @@ public sealed class SpellingTests
         return (editor, window, spelling);
     }
 
+    // Checks run in the background; wait for them to finish and land.
+    private static void Settle(RichEditor editor)
+    {
+        var running = typeof(RichEditor).GetField("_spellRunning", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        do
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(5);
+            Dispatcher.UIThread.RunJobs();
+        } while ((bool)running.GetValue(editor)! && DateTime.UtcNow < deadline);
+    }
+
+    private static IReadOnlyList<(int Start, int Length)> Errors(RichEditor editor, Paragraph p)
+    {
+        editor.SpellingErrors(p);
+        Settle(editor);
+        return editor.SpellingErrors(p);
+    }
+
     // The editor builds its menu on each right-click and keeps the open one in a private field.
     private static ContextMenu RightClick(RichEditor editor, Window window, Point at)
     {
@@ -58,9 +82,9 @@ public sealed class SpellingTests
         try
         {
             var paras = editor.Document!.Blocks.OfType<Paragraph>().ToArray();
-            Assert.Equal([(4, 4)], editor.SpellingErrors(paras[0]));
-            Assert.Empty(editor.SpellingErrors(Assert.Single(paras, p => p.IsCode)));
-            Assert.Equal([(7, 5)], editor.SpellingErrors(paras[^1]));
+            Assert.Equal([(4, 4)], Errors(editor, paras[0]));
+            Assert.Empty(Errors(editor, Assert.Single(paras, p => p.IsCode)));
+            Assert.Equal([(7, 5)], Errors(editor, paras[^1]));
 
             editor.Spelling = null;
             Assert.Empty(editor.SpellingErrors(paras[0]));
@@ -75,14 +99,14 @@ public sealed class SpellingTests
         try
         {
             var p = Assert.IsType<Paragraph>(editor.Document!.Blocks[0]);
-            editor.SpellingErrors(p);
+            Errors(editor, p);
             int checks = spelling.Checks;
-            editor.SpellingErrors(p);
+            Errors(editor, p);
             Assert.Equal(checks, spelling.Checks);
 
             window.KeyPress(Key.Home, RawInputModifiers.None, PhysicalKey.Home, null);
             window.KeyTextInput("zzx ");
-            Assert.Equal([(0, 3), (8, 4)], editor.SpellingErrors(p));
+            Assert.Equal([(0, 3), (8, 4)], Errors(editor, p));
             Assert.Equal(checks + 1, spelling.Checks);
         }
         finally { window.Close(); }
@@ -94,6 +118,7 @@ public sealed class SpellingTests
         var (editor, window, spelling) = Open("<p>zzzzzzzzzzzzzzzzzzzz after</p>");
         try
         {
+            Errors(editor, Assert.IsType<Paragraph>(editor.Document!.Blocks[0]));
             var menu = RightClick(editor, window, new Point(40, 12));
             var items = menu.ItemsSource!.OfType<MenuItem>().ToArray();
             Assert.Equal(["fixed", "Add to Dictionary", "Ignore"], items.Take(3).Select(i => i.Header));
@@ -102,7 +127,7 @@ public sealed class SpellingTests
             menu.Close();
             var p = Assert.IsType<Paragraph>(editor.Document!.Blocks[0]);
             Assert.Equal("fixed after", Text(p));
-            Assert.Empty(editor.SpellingErrors(p));
+            Assert.Empty(Errors(editor, p));
             Assert.True(editor.IsModified);
 
             editor.Undo();
@@ -117,12 +142,37 @@ public sealed class SpellingTests
         var (editor, window, spelling) = Open("<p>zzzzzzzzzzzzzzzzzzzz after</p>");
         try
         {
+            var p = Assert.IsType<Paragraph>(editor.Document!.Blocks[0]);
+            Assert.NotEmpty(Errors(editor, p));
             var menu = RightClick(editor, window, new Point(40, 12));
             menu.ItemsSource!.OfType<MenuItem>().Single(i => Equals(i.Header, "Add to Dictionary"))
                 .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             menu.Close();
             Assert.Equal(["zzzzzzzzzzzzzzzzzzzz"], spelling.Added);
-            Assert.Empty(editor.SpellingErrors(Assert.IsType<Paragraph>(editor.Document!.Blocks[0])));
+            // Gone at once, though the engine still flags it.
+            Assert.Empty(editor.SpellingErrors(p));
+            editor.ForgetSpelling();
+            Assert.Empty(Errors(editor, p));
+        }
+        finally { window.Close(); }
+    }
+
+    // The Windows checker is COM and can pump messages; called while painting, it wedged the window.
+    [AvaloniaFact]
+    public void PaintingNeverCallsTheEngine()
+    {
+        var (editor, window, spelling) = Open("<p>one zzap</p><p>two zzop</p>");
+        try
+        {
+            int ui = Environment.CurrentManagedThreadId;
+            window.CaptureRenderedFrame();
+            Settle(editor);
+            window.KeyTextInput("zzy ");
+            window.CaptureRenderedFrame();
+            Settle(editor);
+            Assert.True(spelling.Checks >= 3);
+            Assert.DoesNotContain(ui, spelling.CheckThreads);
+            Assert.Equal([(0, 3), (8, 4)], editor.SpellingErrors(Assert.IsType<Paragraph>(editor.Document!.Blocks[0])));
         }
         finally { window.Close(); }
     }

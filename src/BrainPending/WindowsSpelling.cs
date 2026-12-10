@@ -8,12 +8,18 @@ namespace BrainPending;
 // Windows' own spell checker (the one Edge and Word use), with the user's languages and dictionary.
 internal sealed class WindowsSpelling : IRichEditorSpelling
 {
-    private readonly ISpellChecker _checker;
+    // The checker is free-threaded COM. Made on the UI thread it would be a proxy, and every call
+    // would pump window messages mid-paint, so it is made on a background thread instead and
+    // the editor checks from there. Null when Windows has no checker for our language.
+    private readonly Task<ISpellChecker?> _checker = Task.Run(CreateChecker);
 
-    private WindowsSpelling(ISpellChecker checker) => _checker = checker;
+    private WindowsSpelling() { }
 
-    // Null when Windows has no spell checker for the UI language or English.
-    public static WindowsSpelling? Create()
+    public static WindowsSpelling? Create() => OperatingSystem.IsWindows() ? new WindowsSpelling() : null;
+
+    private ISpellChecker? Checker => _checker.GetAwaiter().GetResult();
+
+    private static ISpellChecker? CreateChecker()
     {
         if (!OperatingSystem.IsWindows()) return null;
         try
@@ -24,7 +30,7 @@ internal sealed class WindowsSpelling : IRichEditorSpelling
             {
                 if (tag.Length == 0) continue;
                 factory.IsSupported(tag, out int supported);
-                if (supported != 0) return new WindowsSpelling(factory.CreateSpellChecker(tag));
+                if (supported != 0) return factory.CreateSpellChecker(tag);
             }
         }
         catch (COMException) { }
@@ -34,9 +40,10 @@ internal sealed class WindowsSpelling : IRichEditorSpelling
     public IReadOnlyList<(int Start, int Length)> Check(string text)
     {
         var errors = new List<(int, int)>();
+        if (Checker is not { } checker) return errors;
         try
         {
-            var found = _checker.Check(text);
+            var found = checker.Check(text);
             while (found.Next(out var error) == 0 && error != null)
             {
                 // 1 = get suggestions, 2 = replace. 0 is none and 3 is a repeated word, which we leave alone.
@@ -51,9 +58,10 @@ internal sealed class WindowsSpelling : IRichEditorSpelling
     public IReadOnlyList<string> Suggest(string word)
     {
         var words = new List<string>();
+        if (Checker is not { } checker) return words;
         try
         {
-            var found = _checker.Suggest(word);
+            var found = checker.Suggest(word);
             var one = new string[1];
             while (found.Next(1, one, IntPtr.Zero) == 0) words.Add(one[0]);
         }
@@ -63,12 +71,12 @@ internal sealed class WindowsSpelling : IRichEditorSpelling
 
     public void Add(string word)
     {
-        try { _checker.Add(word); } catch (COMException) { }
+        try { Checker?.Add(word); } catch (COMException) { }
     }
 
     public void Ignore(string word)
     {
-        try { _checker.Ignore(word); } catch (COMException) { }
+        try { Checker?.Ignore(word); } catch (COMException) { }
     }
 
     // From spellcheck.h. Only the leading methods we call are declared; order must match the vtable.

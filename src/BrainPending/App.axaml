@@ -56,6 +56,10 @@
             <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AppLineBrush}" />
         </Style>
+        <!-- Recent brains: long paths shorten in the middle instead of scrolling sideways. -->
+        <Style Selector="FlyoutPresenter.recentBrains">
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+        </Style>
         <Style Selector="MenuItem:selected /template/ Border#PART_LayoutRoot">
             <Setter Property="Background" Value="{DynamicResource AppSelectionBrush}" />
         </Style>

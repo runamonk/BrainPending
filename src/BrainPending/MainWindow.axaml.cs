@@ -36,7 +36,7 @@ public partial class MainWindow : Window
     private readonly ThemeCatalog _themes;
     private PixelPoint? _normalPosition;
     private Size _normalSize;
-    private readonly Flyout _recentBrainsMenu = new() { Placement = PlacementMode.Top };
+    private readonly Flyout _recentBrainsMenu = new() { Placement = PlacementMode.Top, FlyoutPresenterClasses = { "recentBrains" } };
     private readonly string? _startupPath;
     private bool _closed;
     private string? _titleEditingPath;
@@ -450,8 +450,9 @@ public partial class MainWindow : Window
                 Spacing = 2,
                 Children =
                 {
-                    new TextBlock { Text = string.IsNullOrEmpty(name) ? path : name },
-                    new TextBlock { Text = path, FontSize = 11, Opacity = 0.6, MaxWidth = 440, TextTrimming = TextTrimming.CharacterEllipsis }
+                    new TextBlock { Text = string.IsNullOrEmpty(name) ? path : name, TextTrimming = TextTrimming.CharacterEllipsis },
+                    // Keeps the drive and the brain's own folder; the full path is in the tooltip.
+                    new TextBlock { Text = path, FontSize = 11, Opacity = 0.6, TextTrimming = TextTrimming.PathSegmentEllipsis }
                 }
             };
             Grid.SetColumn(remove, 1);

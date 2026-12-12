@@ -59,7 +59,7 @@ public partial class MainWindow : Window
         _themes = new ThemeCatalog(settingsPath);
         _recovery = new SaveRecovery(settingsPath);
         string? themeError = null;
-        try { _themes.Reload(); }
+        try { _themes.Reload(_settings.ColorTheme); }
         catch (Exception error) { themeError = "Could not load themes; using defaults. " + error.Message; }
         InitializeComponent();
         InitializeFind();
@@ -1104,7 +1104,7 @@ public partial class MainWindow : Window
         menu.Items.Add(editThemes);
         Action("Reload themes", () =>
         {
-            _themes.Reload();
+            _themes.Reload(_settings.ColorTheme);
             ApplyTheme();
             SaveStatus.Text = "Themes reloaded";
         });

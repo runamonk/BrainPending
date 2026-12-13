@@ -441,7 +441,8 @@ public partial class ThemeEditorDialog : Window
         }
         _saving = true;
         SaveButton.IsEnabled = false;
-        JsonEditor.IsReadOnly = true;
+        // Nothing can change while it saves, or a retry would write the older copy.
+        Tabs.IsEnabled = false;
         try
         {
             for (var attempt = 0; ; attempt++)
@@ -470,7 +471,7 @@ public partial class ThemeEditorDialog : Window
         finally
         {
             _saving = false;
-            JsonEditor.IsReadOnly = false;
+            Tabs.IsEnabled = true;
             SaveButton.IsEnabled = _jsonError == null && _nameError == null;
         }
     }

@@ -40,9 +40,11 @@ internal sealed class ThemeCatalog
         if (!File.Exists(FilePath)) Write(AppThemes.All);
     }
 
-    // Built-ins that were dropped, as they shipped. An unchanged copy leaves the file, unless it's the one in use.
+    // Built-ins as they used to ship. An unchanged copy of one that was dropped leaves the file, unless it's the one in use;
+    // an unchanged copy of one that was restyled is swapped for the new look in its place.
     private static readonly AppColorTheme[] Retired =
     [
+        new("Tokyo Night", true, "#1A1B26", "#C0CAF5", "#7AA2F7", "#283457", "#7DCFFF", "#3B4261", "#BB9AF7", Code: "#24283B"),
         new("Futura", true, "#292C34", "#F5F0E5", "#F2B134", "#514634", "#F2C66D", "#75613C", "#80CBC4", Code: "#393C42"),
         new("Midnight", true, "#182238", "#E2E9F7", "#729EFF", "#2D4269", "#91B7FF", "#405D8A", "#82CFFF", Code: "#283247"),
         new("Titanium", true, "#302F3F", "#F0EBF7", "#C293EF", "#514365", "#D3AEF2", "#75608C", "#E6A0D8", Code: "#3F3E4E")
@@ -65,7 +67,9 @@ internal sealed class ThemeCatalog
         if (!themes.Any(t => string.Equals(t.Name, "Dark", StringComparison.OrdinalIgnoreCase)))
             themes = themes.Append(AppThemes.All.Single(t => t.Name == "Dark")).ToArray();
         // Built-ins added later go in, and retired ones that weren't changed come out, unless one is in use.
-        var kept = themes.Where(t => !Retired.Contains(t) || string.Equals(t.Name, inUse, StringComparison.OrdinalIgnoreCase)).ToList();
+        var kept = themes
+            .Select(t => Retired.Contains(t) && AppThemes.All.FirstOrDefault(b => string.Equals(b.Name, t.Name, StringComparison.OrdinalIgnoreCase)) is { } now ? now : t)
+            .Where(t => !Retired.Contains(t) || string.Equals(t.Name, inUse, StringComparison.OrdinalIgnoreCase)).ToList();
         themes = [.. kept, .. AppThemes.All.Where(b => !kept.Any(t => string.Equals(t.Name, b.Name, StringComparison.OrdinalIgnoreCase)))];
         if (!themes.SequenceEqual(read))
         {

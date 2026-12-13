@@ -803,6 +803,7 @@ public partial class MainWindow : Window
             SearchBox.Text = "";
             RefreshBrowser(true);
             EditorView.Editor.Focus();
+            CollapseSidebarAfterThoughtSelection();
         });
     }
 
@@ -1151,6 +1152,7 @@ public partial class MainWindow : Window
         SearchBox.Text = "";
         RefreshBrowser(true);
         EditorView.Editor.Focus();
+        CollapseSidebarAfterThoughtSelection();
     }
 
     private ThoughtSearchDialog? _searchDialog;

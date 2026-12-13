@@ -588,6 +588,54 @@ public sealed class WindowTests : IDisposable
         }
     }
 
+    [AvaloniaFact]
+    public void NewThoughtCollapsesAnUnpinnedSidebar()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, ".brainpending"));
+        File.WriteAllText(Path.Combine(_root, ".brainpending", "settings.json"), """{ "SidebarPinned": false }""");
+        var window = OpenWindow();
+        var sidebar = window.FindControl<Control>("Sidebar")!;
+        window.KeyPress(Key.F, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.F, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(sidebar.IsVisible);
+
+        window.KeyPress(Key.N, RawInputModifiers.Control, PhysicalKey.N, null);
+        Dispatcher.UIThread.RunJobs();
+        var dialog = Assert.Single(window.OwnedWindows);
+        dialog.GetVisualDescendants().OfType<TextBox>().Single().Text = "Plans";
+        dialog.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Create thought"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(File.Exists(Path.Combine(_root, "Plans.rtf")));
+        // Hiding slides out on a timer; the toggle says it's closed straight away.
+        var toggle = window.FindControl<Button>("SidebarReveal")!;
+        Assert.Equal("Show sidebar", Avalonia.Automation.AutomationProperties.GetName(toggle));
+    }
+
+    [AvaloniaFact]
+    public void QuickSwitchToAThoughtCollapsesAnUnpinnedSidebar()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, ".brainpending"));
+        File.WriteAllText(Path.Combine(_root, ".brainpending", "settings.json"), """{ "SidebarPinned": false }""");
+        new BrainWorkspace(_root).CreateThought(_root, "Plans");
+        var window = OpenWindow();
+        window.KeyPress(Key.F, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.F, null);
+        Dispatcher.UIThread.RunJobs();
+
+        window.KeyPress(Key.O, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.O, null);
+        Dispatcher.UIThread.RunJobs();
+        var dialog = Assert.Single(window.OwnedWindows);
+        dialog.FindControl<TextBox>("Query")!.Text = "Plans";
+        Dispatcher.UIThread.RunJobs();
+        dialog.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.EndsWith("Plans", window.FindControl<TextBlock>("ThoughtTitle")!.Text);
+        var toggle = window.FindControl<Button>("SidebarReveal")!;
+        Assert.Equal("Show sidebar", Avalonia.Automation.AutomationProperties.GetName(toggle));
+    }
+
     public void Dispose()
     {
         foreach (var window in _windows) window.Close();
